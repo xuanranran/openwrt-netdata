@@ -31,7 +31,7 @@ MODULES = {
 }
 
 
-def evaluate(selected, core_features=True, dump=False, external=False):
+def evaluate(selected, core_features=True, dump=False, external=False, legacy=False):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         (root / "include").mkdir()
@@ -41,7 +41,12 @@ def evaluate(selected, core_features=True, dump=False, external=False):
         go = root / "feeds/packages/lang/golang/golang-values.mk"
         go.parent.mkdir(parents=True)
         go.write_text("GO_ARCH:=amd64\n")
-        (root / "include/rust-values.mk").write_text("RUSTC:=/host/bin/rustc\nCARGO:=/host/bin/cargo\n")
+        if legacy:
+            rust = root / "feeds/packages/lang/rust/rust-values.mk"
+            rust.parent.mkdir(parents=True)
+            rust.write_text("RUSTC_TARGET_ARCH:=aarch64-unknown-linux-musl\n")
+        else:
+            (root / "include/rust-values.mk").write_text("RUSTC:=/host/bin/rustc\nCARGO:=/host/bin/cargo\n")
         (root / "include/package.mk").write_text(
             "BuildPackage = $(info PACKAGE=$(1))\n"
             "Download = $(info DOWNLOAD=$(1))\n"
@@ -149,6 +154,15 @@ class PackageSelection(unittest.TestCase):
         patch = (ROOT / "netdata/patches/006-use-local-bundled-source-archives.patch").read_text()
         self.assertIn('"CC_FOR_BUILD=${NETDATA_HOST_CC}"', patch)
         self.assertIn('+                CONFIGURE_COMMAND "${CMAKE_COMMAND}" -E env ${SQLITE_HOST_ENV}', patch)
+
+    def test_25_12_uses_feed_rust(self):
+        metadata = evaluate([], legacy=True, dump=True)
+        self.assertIn("NETDATA_FEED_TOOLCHAINS:rust/host", metadata)
+        self.assertNotIn("libstd-rust", metadata)
+        output = evaluate(["otel"], legacy=True)
+        self.assertIn("-DRust_CARGO_TARGET=aarch64-unknown-linux-musl", output)
+        self.assertIn("-DRust_COMPILER=/target/host/bin/rustc", output)
+        self.assertIn("-DRust_CARGO=/target/host/bin/cargo", output)
 
     def test_external_sdk_toolchains_are_explicit(self):
         output = evaluate(["go", "otel"], external=True)

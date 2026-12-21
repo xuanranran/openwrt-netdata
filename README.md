@@ -130,7 +130,7 @@ they do not remove compiled code or overwrite an existing user configuration.
 ### Scope and Build Requirements
 
 Go requires the feed's Go 1.27 host compiler. Rust modules use OpenWrt's core Rust
-toolchain and target standard library. Some optional upstream components fetch their
+toolchain when available and the packages feed on 25.12. Some optional upstream components fetch their
 pinned build dependencies (Corrosion, Cargo/Go modules, dlib, libbpf, eBPF objects,
 snappy or libdatachannel); their builds need network access. Full cross compilation
 and runtime compatibility have not yet been verified on this development branch.
@@ -150,8 +150,8 @@ cache, scoped to the SDK archive hash; older reference caches are pruned per bra
 Completed SDK dependencies are cached even after a package build fails so retries
 do not rebuild them. Netdata itself is cleaned before each build.
 SDK CI uses official prebuilt Go and Rust host toolchains with the matching musl
-Rust target. Normal builds use the Go feed and the core Rust toolchain. Both modes
-pass explicit compiler paths to avoid picking up an unrelated system Rust.
+Rust target. Both SDK and normal builds pass explicit compiler paths to avoid
+picking up an unrelated system Rust.
 The source archive is pinned by SHA256; the rolling V3 dashboard is not pinned.
 The installer upgrades optional modules already installed on the device and skips
 new optional modules. Install their APK/IPK files separately to add collectors.
