@@ -3,7 +3,7 @@
 ![GitHub Release](https://img.shields.io/github/v/release/xuanranran/openwrt-netdata)
 ![Build Status](https://img.shields.io/github/actions/workflow/status/xuanranran/openwrt-netdata/build.yml)
 
-📊 Real-time performance monitoring for OpenWrt — Netdata v2.12.2 + LuCI interface.
+📊 Real-time performance monitoring for OpenWrt — Netdata v2.13.1 + LuCI interface.
 
 ## How to build
 
@@ -73,6 +73,7 @@ one source build; only selected optional collectors are enabled in CMake.
 | `netdata-plugin-cgroup-network` | Cgroup network namespace helper |
 | `netdata-plugin-nfacct` | Netfilter accounting |
 | `netdata-plugin-cups` | CUPS print server monitoring |
+| `netdata-plugin-ipmi` | Go IPMI plugin: local OpenIPMI, remote BMC sensors and event logs |
 | `netdata-plugin-go` | Go collector engine; install individual collector profiles below |
 | `netdata-plugin-scripts` | Nagios-compatible external scripts |
 | `netdata-plugin-statsd` | StatsD receiver |
@@ -98,12 +99,14 @@ continues to use `netdata-plugin-logread`.
 | Function | Examples |
 |---|---|
 | Network devices | `snmp`, `snmp-traps`, `snmp-topology`, `panos` |
+| Managed networks | `meraki` |
 | Routers and DNS | `dnsmasq`, `dnsmasq-dhcp`, `dns-query`, `unbound`, `pihole` |
 | VPN | `wireguard`, `openvpn`, `openvpn-status-log` |
 | Databases | `mysql`, `postgres`, `redis`, `mongodb`, `mssql`, `oracledb` |
 | Web servers | `nginx`, `apache`, `lighttpd`, `phpfpm`, `web-log` |
 | Containers | `docker`, `docker-engine`, `k8s-state`, `k8s-kubelet` |
 | Hardware | `smartctl`, `nvme`, `redfish`, `upsd`, `smbios-memory` |
+| NVIDIA Jetson | `jetson` (requires the device's `tegrastats` utility) |
 | Endpoint checks | `ping`, `httpcheck`, `portcheck`, `x509check`, `s3check` |
 | Generic metrics | `prometheus`, `cloudwatch`, `azure-monitor` |
 
@@ -129,11 +132,13 @@ they do not remove compiled code or overwrite an existing user configuration.
 
 ### Scope and Build Requirements
 
-Go requires the feed's Go 1.27 host compiler. Rust modules use OpenWrt's core Rust
-toolchain when available and the packages feed on 25.12. Some optional upstream components fetch their
+Go requires the feed's Go 1.27 host compiler, including standalone IPMI, eBPF
+and the NetFlow IP-intelligence downloader. Rust modules require Rust 1.91 or
+newer and use OpenWrt's core Rust toolchain when available, or the packages feed
+on 25.12. Some optional upstream components fetch their
 pinned build dependencies (Corrosion, Cargo/Go modules, dlib, libbpf, eBPF objects,
 snappy or libdatachannel); their builds need network access. Full cross compilation
-and runtime compatibility have not yet been verified on this development branch.
+and runtime compatibility of 2.13.1 have not yet been verified on this branch.
 
 Windows/macOS plugins and systemd units are not applicable to OpenWrt/procd.
 FreeIPMI, Xen and the MongoDB exporter are not exposed as selectable builds yet:
@@ -157,6 +162,34 @@ The installer upgrades optional modules already installed on the device and skip
 new optional modules. Install their APK/IPK files separately to add collectors.
 
 ## Runtime Notes
+
+### Upgrading from 2.12.2
+
+The default LuCI installation still selects the agent, V3 dashboard and OpenWrt
+logread plugin. IPMI, Jetson and Meraki monitoring are optional; upgrading does not
+enable these collectors. Existing user configuration and Cloud identity are kept.
+
+For optional collectors, review custom configurations before upgrading:
+
+- Prometheus replaced `max_time_series` and `max_time_series_per_metric` with
+  `max_input_series` and `max_output_series_per_context`; these are not exact aliases.
+- OTLP listener settings now live under `receivers.otlp.protocols`; legacy
+  `endpoint` settings remain accepted with a deprecation warning.
+- SNMP table, WireGuard and x509check chart IDs changed. Historical data remains
+  under the former IDs; dashboards targeting chart IDs may need updating.
+- Upstream changed access requirements for several built-in investigation
+  Functions. This feed preserves those requirements and the separate logread plugin.
+
+DEM is not packaged here. Its synthetic browser tests require a separate browser
+runtime and are not part of the OpenWrt base installation.
+
+Local regression tests are maintained outside this repository. CI checks Python
+and shell syntax, validates the SDK configuration and builds the selected packages;
+it does not depend on a checked-in test directory.
+
+Release references: [2.12.3](https://github.com/netdata/netdata/releases/tag/v2.12.3),
+[2.13.0](https://github.com/netdata/netdata/releases/tag/v2.13.0),
+[2.13.1](https://github.com/netdata/netdata/releases/tag/v2.13.1).
 
 - Netdata web interface is available at `http://<router-ip>:19999/v3/`
 - Access via LuCI: `System → Netdata`
