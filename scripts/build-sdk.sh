@@ -37,6 +37,7 @@ command -v go >/dev/null
 rustup toolchain install stable --profile minimal --no-self-update
 rustup target add --toolchain stable "$RUST_TARGET"
 export NETDATA_GO_ROOT="$(go env GOROOT)"
+export NETDATA_RUST_TARGET="$RUST_TARGET"
 export NETDATA_RUSTC="$(rustup which --toolchain stable rustc)"
 export NETDATA_CARGO="$(rustup which --toolchain stable cargo)"
 "$NETDATA_GO_ROOT/bin/go" version
@@ -85,7 +86,7 @@ fi
 ./scripts/feeds install \
     zlib libuuid libuv libmnl liblz4 libjson-c libyaml libopenssl libcurl \
     protobuf libzstd libunwind libelf libnetfilter-acct libcups \
-    python3 python3-yaml python3-urllib3 bash libpcre2 golang1.27 rust tcl luci-base
+    python3 python3-yaml python3-urllib3 bash libpcre2 golang1.27 tcl luci-base
 
 # Replace only this feed's copy; cached dependencies remain available.
 PACKAGE_ROOT="$SDK_DIR/package/netdata-feed"

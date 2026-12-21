@@ -38,13 +38,10 @@ def evaluate(selected, core_features=True, dump=False, external=False):
         (root / "rules.mk").write_text("")
         (root / "include/cmake.mk").write_text("")
         (root / "include/nls.mk").write_text("")
-        for language, content in [
-            ("golang/golang-values.mk", "GO_ARCH:=amd64\n"),
-            ("rust/rust-values.mk", "RUSTC_TARGET_ARCH:=x86_64-unknown-linux-musl\nRUSTC_TARGET_UPPER:=X86_64_UNKNOWN_LINUX_MUSL\n"),
-        ]:
-            path = root / "feeds/packages/lang" / language
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content)
+        go = root / "feeds/packages/lang/golang/golang-values.mk"
+        go.parent.mkdir(parents=True)
+        go.write_text("GO_ARCH:=amd64\n")
+        (root / "include/rust-values.mk").write_text("RUSTC:=/host/bin/rustc\nCARGO:=/host/bin/cargo\n")
         (root / "include/package.mk").write_text(
             "BuildPackage = $(info PACKAGE=$(1))\n"
             "Download = $(info DOWNLOAD=$(1))\n"
@@ -55,6 +52,8 @@ def evaluate(selected, core_features=True, dump=False, external=False):
             "$(info COMPONENTS=$(strip $(NETDATA_COMPONENTS)))\n"
             "$(info OPTIONS=$(strip $(CMAKE_OPTIONS)))\n"
             "$(info DEPENDS=$(PKG_BUILD_DEPENDS))\n"
+            "$(info TOOLS=$(RUSTC) $(CARGO))\n"
+            "$(info OTEL=$(strip $(call Package/netdata-plugin-otel)))\n"
             "$(info PYTHON=$(strip $(call Package/netdata-plugin-python)))\n"
             "$(info CUPS=$(strip $(call Package/netdata-plugin-cups)))\n"
             "$(info CUPS_INSTALL=$(strip $(call Package/netdata-plugin-cups/install,/stage)))\n"
@@ -73,6 +72,7 @@ def evaluate(selected, core_features=True, dump=False, external=False):
             command.append("DUMP=1")
         if external:
             command.extend(["CONFIG_NETDATA_EXTERNAL_TOOLCHAINS=y", "NETDATA_GO_ROOT=/external/go",
+                            "NETDATA_RUST_TARGET=x86_64-unknown-linux-musl",
                             "NETDATA_RUSTC=/external/rustc", "NETDATA_CARGO=/external/cargo"])
         if "dashboard" in selected:
             command.append("CONFIG_PACKAGE_netdata-dashboard-v3=m")
@@ -135,7 +135,7 @@ class PackageSelection(unittest.TestCase):
         for plugin in ("go", "scripts", "statsd"):
             self.assertIn("PACKAGE_netdata-plugin-" + plugin + "&&NETDATA_FEED_TOOLCHAINS:golang1.27/host", output)
         for plugin in ("otel", "netflow", "systemd-journal"):
-            self.assertIn("PACKAGE_netdata-plugin-" + plugin + "&&NETDATA_FEED_TOOLCHAINS:rust/host", output)
+            self.assertIn("PACKAGE_netdata-plugin-" + plugin + "&&NETDATA_FEED_TOOLCHAINS:libstd-rust", output)
         dependencies = next(line for line in output.splitlines() if line.startswith("DEPENDS="))
         self.assertNotIn("!", dependencies)
         self.assertIn("NETDATA_FEED_TOOLCHAINS:tcl/host", dependencies)
@@ -155,7 +155,7 @@ class PackageSelection(unittest.TestCase):
         self.assertIn("-DRust_COMPILER=/external/rustc", output)
         self.assertIn("-DRust_CARGO=/external/cargo", output)
         self.assertIn("-DRust_RESOLVE_RUSTUP_TOOLCHAINS=Off", output)
-        self.assertNotIn("-DRust_COMPILER=/target/host/bin/rustc", output)
+        self.assertIn("-DRust_CARGO_TARGET=x86_64-unknown-linux-musl", output)
 
     def test_all_modules_and_dashboard(self):
         output = evaluate([*MODULES, "dashboard"])
@@ -168,8 +168,9 @@ class PackageSelection(unittest.TestCase):
         self.assertNotIn("PACKAGE=netdata-collector-systemdunits\n", output)
         self.assertIn("/install/plugin-go/usr/lib/netdata/conf.d/go.d/mysql.conf", output)
         self.assertIn("golang1.27/host", output)
-        self.assertIn("rust/host", output)
-        self.assertIn("-DRust_COMPILER=/target/host/bin/rustc", output)
+        self.assertNotIn("rust/host", output)
+        self.assertIn("TOOLS=/host/bin/rustc /host/bin/cargo", output)
+        self.assertIn("+NETDATA_FEED_TOOLCHAINS&&RUST_PREFER_DYNAMIC:libstd-rust", output)
 
 
 if __name__ == "__main__":
