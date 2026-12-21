@@ -7,7 +7,6 @@ netdata/packages/*.mk text eol=lf
 netdata/packages/**/*.mk text eol=lf
 netdata/Config.in text eol=lf
 scripts/** text eol=lf
-tests/** text eol=lf
 netdata/files/** text eol=lf
 netdata/patches/*.patch text eol=lf
 netdata/src/** text eol=lf

@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-only
 
-NETDATA_GO_SELECTED:=$(strip $(foreach p,go scripts statsd,$(CONFIG_PACKAGE_netdata-plugin-$(p))))
+NETDATA_GO_PLUGINS:=go scripts statsd ipmi ebpf netflow
+NETDATA_GO_SELECTED:=$(strip $(foreach p,$(NETDATA_GO_PLUGINS),$(CONFIG_PACKAGE_netdata-plugin-$(p))))
 NETDATA_RUST_SELECTED:=$(strip $(foreach p,otel netflow systemd-journal,$(CONFIG_PACKAGE_netdata-plugin-$(p))))
 
 # DUMP scans do not load .config; keep conditional dependencies discoverable.
-PKG_BUILD_DEPENDS+=$(foreach p,go scripts statsd,PACKAGE_netdata-plugin-$(p)&&NETDATA_FEED_TOOLCHAINS:golang1.27/host)
-PKG_BUILD_DEPENDS+=$(foreach p,otel netflow systemd-journal,PACKAGE_netdata-plugin-$(p)&&NETDATA_FEED_TOOLCHAINS:libstd-rust)
+PKG_BUILD_DEPENDS+=$(foreach p,$(NETDATA_GO_PLUGINS),PACKAGE_netdata-plugin-$(p)&&NETDATA_FEED_TOOLCHAINS:golang1.27/host)
+PKG_BUILD_DEPENDS+=$(foreach p,otel netflow systemd-journal,PACKAGE_netdata-plugin-$(p)&&NETDATA_FEED_TOOLCHAINS:$(if $(NETDATA_CORE_RUST),libstd-rust,rust/host))
 
 ifneq ($(NETDATA_GO_SELECTED),)
 include $(TOPDIR)/feeds/packages/lang/golang/golang-values.mk
@@ -25,7 +26,16 @@ export CXX:=$(TARGET_CXX)
 endif
 
 ifneq ($(NETDATA_RUST_SELECTED),)
-ifdef CONFIG_NETDATA_EXTERNAL_TOOLCHAINS
+ifeq ($(CONFIG_NETDATA_EXTERNAL_TOOLCHAINS)$(NETDATA_CORE_RUST),)
+# OpenWrt 25.12 builds rustc and the target standard library in packages.
+include $(TOPDIR)/feeds/packages/lang/rust/rust-values.mk
+NETDATA_RUST_TARGET:=$(RUSTC_TARGET_ARCH)
+NETDATA_RUSTC:=$(STAGING_DIR)/host/bin/rustc
+NETDATA_CARGO:=$(STAGING_DIR)/host/bin/cargo
+export CARGO_HOME
+export RUSTFLAGS:=$(CARGO_RUSTFLAGS)
+endif
+ifneq ($(NETDATA_RUSTC),)
 export RUSTC:=$(NETDATA_RUSTC)
 export CARGO:=$(NETDATA_CARGO)
 export CARGO_TARGET_$(subst -,_,$(call toupper,$(NETDATA_RUST_TARGET)))_LINKER:=$(TARGET_CC_NOCACHE)
@@ -42,5 +52,5 @@ export TARGET_CFLAGS:=$(TARGET_CFLAGS) $(RUSTC_CFLAGS)
 endif
 
 ifneq ($(NETDATA_GO_SELECTED)$(NETDATA_RUST_SELECTED),)
-export PATH:=$(if $(NETDATA_GO_SELECTED),$(NETDATA_GO_ROOT)/bin:)$(STAGING_DIR_HOST)/bin:$(STAGING_DIR_HOSTPKG)/bin:$(PATH)
+export PATH:=$(if $(NETDATA_GO_SELECTED),$(NETDATA_GO_ROOT)/bin:)$(if $(NETDATA_CARGO),$(dir $(NETDATA_CARGO)):)$(STAGING_DIR_HOSTPKG)/bin:$(PATH)
 endif
