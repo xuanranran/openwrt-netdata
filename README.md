@@ -132,8 +132,10 @@ they do not remove compiled code or overwrite an existing user configuration.
 
 ### Scope and Build Requirements
 
-Go requires the feed's Go 1.27 host compiler, including standalone IPMI, eBPF
-and the NetFlow IP-intelligence downloader. Rust modules require Rust 1.91 or
+Go requires Go 1.27 or newer, including standalone IPMI, eBPF and the NetFlow
+IP-intelligence downloader. Both the official `golang1.27` host package
+(`lib/go-1.27`) and sbwml's `golang` host package (`lib/go-cross`) are supported.
+Rust modules require Rust 1.91 or
 newer and use OpenWrt's core Rust toolchain when available, or the packages feed
 on 25.12. Some optional upstream components fetch their
 pinned build dependencies (Corrosion, Cargo/Go modules, dlib, libbpf, eBPF objects,

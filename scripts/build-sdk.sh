@@ -83,10 +83,14 @@ fi
 ./scripts/feeds uninstall -a
 # Install only the sources needed by the enabled Netdata modules. The feeds
 # installer recursively installs their runtime and host build dependencies.
+GO_PACKAGE=golang
+if [ -f feeds/packages/lang/golang/golang1.27/Makefile ]; then
+    GO_PACKAGE=golang1.27
+fi
 ./scripts/feeds install \
     zlib libuuid libuv libmnl liblz4 libjson-c libyaml libopenssl libcurl \
     protobuf libzstd libunwind libelf libnetfilter-acct libcups \
-    python3 python3-yaml python3-urllib3 bash libpcre2 golang1.27 tcl luci-base
+    python3 python3-yaml python3-urllib3 bash libpcre2 "$GO_PACKAGE" tcl luci-base
 
 # Replace only this feed's copy; cached dependencies remain available.
 PACKAGE_ROOT="$SDK_DIR/package/netdata-feed"
