@@ -11,6 +11,7 @@ case "$TARGET/$SUBTARGET" in
     *) echo "Unsupported SDK target: $TARGET/$SUBTARGET" >&2; exit 2 ;;
 esac
 BASE="https://downloads.openwrt.org/snapshots/targets/$TARGET/$SUBTARGET"
+CDN="https://downloads.cdn.openwrt.org/snapshots/targets/$TARGET/$SUBTARGET"
 
 fetch_sdk() {
     curl -q --http1.1 -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 20 "$@"
@@ -19,16 +20,12 @@ fetch_sdk() {
 if [ "$MODE" = resolve ]; then
     CHECKSUMS="$(mktemp)"
     trap 'rm -f "$CHECKSUMS"' EXIT
-    # The full checksum file can be several MB. OpenWrt also publishes the
-    # SDK digest in its small per-target directory index.
-    SDK_ENTRY=""
-    if fetch_sdk --retry 2 --retry-all-errors --max-time 40 "$BASE/" -o "$CHECKSUMS"; then
-        SDK_ENTRY="$(sed -nE 's@.*href="(openwrt-sdk-[a-zA-Z0-9_.+-]+\.Linux-x86_64\.tar\.(zst|xz))".*class="sh" title="([0-9a-f]{64})".*@\3 \1@p' "$CHECKSUMS")"
+    # Directory listings can lag behind a SNAPSHOT rollover. Only trust
+    # the per-target checksum manifest, including on CDN retries.
+    if ! fetch_sdk --retry 2 --retry-all-errors --max-time 120 "$BASE/sha256sums" -o "$CHECKSUMS"; then
+        fetch_sdk --retry 2 --retry-all-errors --max-time 120 "$CDN/sha256sums" -o "$CHECKSUMS"
     fi
-    if [ -z "$SDK_ENTRY" ]; then
-        fetch_sdk --retry 3 --retry-all-errors --max-time 120 "$BASE/sha256sums" -o "$CHECKSUMS"
-        SDK_ENTRY="$(awk '$2 ~ /openwrt-sdk-.*Linux-x86_64\.tar\.(zst|xz)$/ { print $1, $2 }' "$CHECKSUMS")"
-    fi
+    SDK_ENTRY="$(awk '$2 ~ /openwrt-sdk-.*Linux-x86_64\.tar\.(zst|xz)$/ { print $1, $2 }' "$CHECKSUMS")"
     [[ -n "$SDK_ENTRY" && "$SDK_ENTRY" != *$'\n'* ]] || { echo "Expected one SDK for $TARGET/$SUBTARGET" >&2; exit 1; }
     read -r SDK_HASH SDK_FILE <<< "$SDK_ENTRY"
     SDK_FILE="${SDK_FILE#\*}"
@@ -77,7 +74,7 @@ if [ ! -f "$SDK_DIR/.netdata-sdk-ready" ]; then
         --max-connection-per-server=6 --split=8 --min-split-size=2M \
         --connect-timeout=20 --timeout=60 --max-tries=30 --retry-wait=5 \
         --summary-interval=60 --show-console-readout=false \
-        "$BASE/$SDK_FILE" "https://downloads.cdn.openwrt.org/snapshots/targets/$TARGET/$SUBTARGET/$SDK_FILE"
+        "$BASE/$SDK_FILE" "$CDN/$SDK_FILE"
     printf '%s  %s\n' "$SDK_HASH" "$ARCHIVE" | sha256sum -c -
     tar -xf "$ARCHIVE" -C "$SDK_DIR" --strip-components=1
     printf '%s\n' "$SDK_HASH" > "$SDK_DIR/.netdata-sdk-ready"
