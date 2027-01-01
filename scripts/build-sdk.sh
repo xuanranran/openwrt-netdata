@@ -68,19 +68,16 @@ if [ -f "$SDK_DIR/.netdata-sdk-ready" ] && \
     echo "SDK cache checksum mismatch: $SDK_DIR" >&2; exit 1
 fi
 if [ ! -f "$SDK_DIR/.netdata-sdk-ready" ]; then
-    ARCHIVE="$(mktemp)"
-    trap 'rm -f "$ARCHIVE"' EXIT
-    for attempt in 1 2 3 4; do
-        if fetch_sdk --max-time 900 --continue-at - "$BASE/$SDK_FILE" -o "$ARCHIVE"; then
-            break
-        else
-            status=$?
-            if [ "$attempt" = 4 ]; then exit "$status"; fi
-            # Start over if a CDN endpoint does not support range requests.
-            if [ "$status" = 33 ]; then : > "$ARCHIVE"; fi
-            sleep "$((attempt * 5))"
-        fi
-    done
+    ARCHIVE_DIR="$(mktemp -d)"
+    ARCHIVE="$ARCHIVE_DIR/$SDK_FILE"
+    trap 'rm -rf "$ARCHIVE_DIR"' EXIT
+    # Resume failed ranges independently rather than restarting a 500 MB SDK.
+    timeout 30m aria2c --no-conf --dir="$ARCHIVE_DIR" --out="$SDK_FILE" \
+        --auto-file-renaming=false --file-allocation=none --continue=true \
+        --max-connection-per-server=6 --split=8 --min-split-size=2M \
+        --connect-timeout=20 --timeout=60 --max-tries=30 --retry-wait=5 \
+        --summary-interval=60 --show-console-readout=false \
+        "$BASE/$SDK_FILE" "https://downloads.cdn.openwrt.org/snapshots/targets/$TARGET/$SUBTARGET/$SDK_FILE"
     printf '%s  %s\n' "$SDK_HASH" "$ARCHIVE" | sha256sum -c -
     tar -xf "$ARCHIVE" -C "$SDK_DIR" --strip-components=1
     printf '%s\n' "$SDK_HASH" > "$SDK_DIR/.netdata-sdk-ready"
@@ -91,7 +88,7 @@ cleanup() {
     if [ "${CURL_PATCHED:-0}" = 1 ]; then
         patch -s -R -d feeds/packages -p1 < "$ROOT/scripts/sdk-patches/curl-menu-visibility.patch"
     fi
-    if [ -n "${ARCHIVE:-}" ]; then rm -f "$ARCHIVE"; fi
+    if [ -n "${ARCHIVE_DIR:-}" ]; then rm -rf "$ARCHIVE_DIR"; fi
 }
 trap cleanup EXIT
 ./scripts/feeds update base packages luci
