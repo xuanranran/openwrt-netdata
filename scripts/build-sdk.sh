@@ -15,13 +15,21 @@ BASE="https://downloads.openwrt.org/snapshots/targets/$TARGET/$SUBTARGET"
 if [ "$MODE" = resolve ]; then
     CHECKSUMS="$(mktemp)"
     trap 'rm -f "$CHECKSUMS"' EXIT
-    curl -fsSL --retry 3 --connect-timeout 20 --max-time 120 "$BASE/sha256sums" -o "$CHECKSUMS"
-    SDK_ENTRY="$(awk '$2 ~ /openwrt-sdk-.*Linux-x86_64\.tar\.(zst|xz)$/ { print $1, $2 }' "$CHECKSUMS")"
-    [ "$(printf '%s\n' "$SDK_ENTRY" | wc -l)" -eq 1 ] && [ -n "$SDK_ENTRY" ]
+    # The full checksum file can be several MB. OpenWrt also publishes the
+    # SDK digest in its small per-target directory index.
+    SDK_ENTRY=""
+    if curl --http1.1 -fsSL --retry 2 --retry-all-errors --connect-timeout 15 --max-time 40 "$BASE/" -o "$CHECKSUMS"; then
+        SDK_ENTRY="$(sed -nE 's@.*href="(openwrt-sdk-[a-zA-Z0-9_.+-]+\.Linux-x86_64\.tar\.(zst|xz))".*class="sh" title="([0-9a-f]{64})".*@\3 \1@p' "$CHECKSUMS")"
+    fi
+    if [ -z "$SDK_ENTRY" ]; then
+        curl --http1.1 -fsSL --retry 3 --retry-all-errors --connect-timeout 20 --max-time 120 "$BASE/sha256sums" -o "$CHECKSUMS"
+        SDK_ENTRY="$(awk '$2 ~ /openwrt-sdk-.*Linux-x86_64\.tar\.(zst|xz)$/ { print $1, $2 }' "$CHECKSUMS")"
+    fi
+    [[ -n "$SDK_ENTRY" && "$SDK_ENTRY" != *$'\n'* ]] || { echo "Expected one SDK for $TARGET/$SUBTARGET" >&2; exit 1; }
     read -r SDK_HASH SDK_FILE <<< "$SDK_ENTRY"
     SDK_FILE="${SDK_FILE#\*}"
     [[ "$SDK_HASH" =~ ^[a-f0-9]{64}$ ]]
-    [[ "$SDK_FILE" != */* ]]
+    [[ "$SDK_FILE" == openwrt-sdk-"$TARGET-$SUBTARGET"_* && "$SDK_FILE" =~ ^[a-zA-Z0-9_.+-]+$ ]]
     printf 'file=%s\nhash=%s\n' "$SDK_FILE" "$SDK_HASH"
     exit 0
 fi
@@ -30,7 +38,7 @@ fi
 : "${SDK_HASH:?Run resolve first}"
 : "${EXPECTED_PKG_ARCH:?Package architecture required}"
 [[ "$SDK_HASH" =~ ^[a-f0-9]{64}$ ]]
-[[ "$SDK_FILE" != */* ]]
+[[ "$SDK_FILE" == openwrt-sdk-"$TARGET-$SUBTARGET"_* && "$SDK_FILE" =~ ^[a-zA-Z0-9_.+-]+$ ]]
 
 # Reuse official host binaries instead of bootstrapping Rust/LLVM in every SDK.
 command -v go >/dev/null
