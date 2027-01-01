@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-only
 
-DASHBOARD_SOURCE:=$(PKG_NAME)-dashboard-v$(PKG_VERSION).tar.gz
-DASHBOARD_SOURCE_URL:=https://app.netdata.cloud
-DASHBOARD_HASH:=skip
+DASHBOARD_SOURCE:=netdata-dashboard-v7.144.0.tar.gz
+DASHBOARD_SOURCE_URL:=https://raw.githubusercontent.com/xuanranran/openwrt-netdata/910ad4ee3236300898413c522ffc5e3077e21427/assets
+DASHBOARD_HASH:=b98769dc99ad49c4c54505337f6152240beb10d295455d11617002b2e32e843c
 
 define Download/netdata-dashboard
 	FILE:=$(DASHBOARD_SOURCE)
 	URL:=$(DASHBOARD_SOURCE_URL)
-	URL_FILE:=agent.tar.gz
+	URL_FILE:=$(DASHBOARD_SOURCE)
 	HASH:=$(DASHBOARD_HASH)
 endef
 ifneq ($(CONFIG_PACKAGE_netdata-dashboard-v3),)
@@ -19,6 +19,7 @@ define Package/netdata-dashboard-v3
   TITLE:=Local Netdata V3 dashboard
   DEPENDS:=+netdata
   PKGARCH:=all
+  LICENSE:=NCUL1
 endef
 
 define Package/netdata-dashboard-v3/install

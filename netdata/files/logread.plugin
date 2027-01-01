@@ -41,26 +41,37 @@ print_source_option() {
 }
 
 source_file_path() {
+	local path
 	case "$1" in
-		openclash) [ -s /tmp/openclash.log ] && printf '%s\n' /tmp/openclash.log ;;
-		openclash-start) [ -s /tmp/openclash_start.log ] && printf '%s\n' /tmp/openclash_start.log ;;
-		passwall) [ -s /tmp/log/passwall.log ] && printf '%s\n' /tmp/log/passwall.log || { [ -s /var/log/passwall.log ] && printf '%s\n' /var/log/passwall.log; } ;;
-		ssrplus) [ -s /tmp/log/ssrplus.log ] && printf '%s\n' /tmp/log/ssrplus.log || { [ -s /var/log/ssrplus.log ] && printf '%s\n' /var/log/ssrplus.log; } ;;
-		nikki-core) [ -s /tmp/log/nikki/core.log ] && printf '%s\n' /tmp/log/nikki/core.log || { [ -s /var/log/nikki/core.log ] && printf '%s\n' /var/log/nikki/core.log; } ;;
-		nikki-app) [ -s /tmp/log/nikki/app.log ] && printf '%s\n' /tmp/log/nikki/app.log || { [ -s /var/log/nikki/app.log ] && printf '%s\n' /var/log/nikki/app.log; } ;;
-		momo-core) [ -s /tmp/log/momo/core.log ] && printf '%s\n' /tmp/log/momo/core.log || { [ -s /var/log/momo/core.log ] && printf '%s\n' /var/log/momo/core.log; } ;;
-		momo-app) [ -s /tmp/log/momo/app.log ] && printf '%s\n' /tmp/log/momo/app.log || { [ -s /var/log/momo/app.log ] && printf '%s\n' /var/log/momo/app.log; } ;;
-		netdata-health) [ -s /tmp/log/netdata/health.log ] && printf '%s\n' /tmp/log/netdata/health.log || { [ -s /var/log/netdata/health.log ] && printf '%s\n' /var/log/netdata/health.log; } ;;
-		netdata-collector) [ -s /tmp/log/netdata/collector.log ] && printf '%s\n' /tmp/log/netdata/collector.log || { [ -s /var/log/netdata/collector.log ] && printf '%s\n' /var/log/netdata/collector.log; } ;;
-		netdata-aclk) [ -s /tmp/log/netdata/aclk.log ] && printf '%s\n' /tmp/log/netdata/aclk.log || { [ -s /var/log/netdata/aclk.log ] && printf '%s\n' /var/log/netdata/aclk.log; } ;;
-		smbd) [ -s /tmp/log/log.smbd ] && printf '%s\n' /tmp/log/log.smbd || { [ -s /var/log/log.smbd ] && printf '%s\n' /var/log/log.smbd; } ;;
-		nmbd) [ -s /tmp/log/log.nmbd ] && printf '%s\n' /tmp/log/log.nmbd || { [ -s /var/log/log.nmbd ] && printf '%s\n' /var/log/log.nmbd; } ;;
-		appfilter) [ -s /tmp/log/appfilter.log ] && printf '%s\n' /tmp/log/appfilter.log || { [ -s /var/log/appfilter.log ] && printf '%s\n' /var/log/appfilter.log; } ;;
-		easytier) [ -s /tmp/easytier.log ] && printf '%s\n' /tmp/easytier.log ;;
-		easytierweb) [ -s /tmp/easytierweb.log ] && printf '%s\n' /tmp/easytierweb.log ;;
-		openlist2) [ -s /tmp/log/openlist2.log ] && printf '%s\n' /tmp/log/openlist2.log || { [ -s /var/log/openlist2.log ] && printf '%s\n' /var/log/openlist2.log; } ;;
-		apk) [ -s /tmp/log/apk.log ] && printf '%s\n' /tmp/log/apk.log || { [ -s /var/log/apk.log ] && printf '%s\n' /var/log/apk.log; } ;;
+		openclash) set -- /tmp/openclash.log ;;
+		openclash-start) set -- /tmp/openclash_start.log ;;
+		passwall) set -- /tmp/log/passwall.log /var/log/passwall.log ;;
+		ssrplus) set -- /tmp/log/ssrplus.log /var/log/ssrplus.log ;;
+		nikki-core) set -- /tmp/log/nikki/core.log /var/log/nikki/core.log ;;
+		nikki-app) set -- /tmp/log/nikki/app.log /var/log/nikki/app.log ;;
+		momo-core) set -- /tmp/log/momo/core.log /var/log/momo/core.log ;;
+		momo-app) set -- /tmp/log/momo/app.log /var/log/momo/app.log ;;
+		netdata-health) set -- /tmp/log/netdata/health.log /var/log/netdata/health.log ;;
+		netdata-collector) set -- /tmp/log/netdata/collector.log /var/log/netdata/collector.log ;;
+		netdata-aclk) set -- /tmp/log/netdata/aclk.log /var/log/netdata/aclk.log ;;
+		smbd) set -- /tmp/log/log.smbd /var/log/log.smbd ;;
+		nmbd) set -- /tmp/log/log.nmbd /var/log/log.nmbd ;;
+		appfilter) set -- /tmp/log/appfilter.log /var/log/appfilter.log ;;
+		easytier) set -- /tmp/easytier.log ;;
+		easytierweb) set -- /tmp/easytierweb.log ;;
+		openlist2) set -- /tmp/log/openlist2.log /var/log/openlist2.log ;;
+		apk) set -- /tmp/log/apk.log /var/log/apk.log ;;
+		*) return 1 ;;
 	esac
+
+	for path in "$@"; do
+		[ -f "$path" ] && [ ! -L "$path" ] && [ -s "$path" ] || continue
+		# /var can be a symlink to /tmp on OpenWrt. Reject redirected log paths.
+		case "$(readlink -f "$path")" in
+			"$path"|"/tmp/${path#/var/}") printf '%s\n' "$path"; return 0 ;;
+		esac
+	done
+	return 1
 }
 
 zerotier_available() {
@@ -214,10 +225,10 @@ send_logs() {
 
 	query="$(extract_param "$function" query)"
 	[ -n "$query" ] || query="$(json_string_param "$payload" query)"
-	tmp="/tmp/netdata-logread.$$"
-	count_tmp="/tmp/netdata-logread-count.$$"
-	facet_tmp="/tmp/netdata-logread-facets.$$"
-	: >"$tmp"
+	tmp="$workdir/logs"
+	count_tmp="$workdir/count"
+	facet_tmp="$workdir/facets"
+	: >"$tmp" || exit 1
 
 	if source_selected "$payload" openwrt-logread; then
 		if ! logread -l "$last" >>"$tmp" 2>/dev/null; then
@@ -667,7 +678,18 @@ send_logs() {
 	result_end
 }
 
-printf 'FUNCTION GLOBAL "logread" 10 "OpenWrt logd logs" "logs" 0x8 100 1\n'
+umask 077
+workdir="$(mktemp -d /tmp/netdata-logread.XXXXXXXX)" || exit 1
+trap 'rm -rf "$workdir"' EXIT
+trap 'exit 1' HUP INT TERM
+
+# Netdata passes update_every before any configured command options.
+# Require signed ID, same space and access to sensitive data by default.
+access=0x13
+for option in "$@"; do
+	[ "$option" = "--allow-anonymous" ] && access=0x8
+done
+printf 'FUNCTION GLOBAL "logread" 10 "OpenWrt logd logs" "logs" %s 100 1\n' "$access"
 printf 'FLUSH\n'
 
 while IFS= read -r line; do

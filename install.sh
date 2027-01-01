@@ -14,12 +14,13 @@ REPO_OWNER="xuanranran"
 REPO_NAME="openwrt-netdata"
 
 # GitHub 访问方式配置(将在用户选择后设置)
-GITHUB_API=""
-GITHUB_RELEASE=""
-GITHUB_RAW=""
+GITHUB_API="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}"
+GITHUB_RELEASE="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download"
+TMP_DIR=""
 
-# 临时下载目录
-TMP_DIR="/tmp/netdata_install"
+fetch_https() {
+    curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 20 -o "$2" "$1"
+}
 
 # 是否使用 prerelease 版本
 USE_PRERELEASE=false
@@ -45,38 +46,13 @@ select_github_mirror() {
     echo ""
     printf "${CYAN}请选择访问方式:${NC}\n" >&2
     echo ""
-    echo "  1) gh-proxy.com (镜像加速 - 推荐)"
-    echo "  2) GitHub 官方 (直连)"
-    echo ""
+    echo "  1) GitHub 官方 (直连)"
+    echo "  2) gh-proxy.com (仅加速安装包下载)"
     printf "请输入选项 [1-2] (默认: 1): " >&2
-
-    read choice < /dev/tty
-
-    if [ -z "$choice" ]; then
-        choice="1"
-    fi
-
-    echo ""
-
+    read -r choice < /dev/tty
     case "$choice" in
-        1)
-            print_info "使用 gh-proxy.com 镜像加速"
-            GITHUB_API="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}"
-            GITHUB_RELEASE="https://gh-proxy.com/https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download"
-            GITHUB_RAW="https://gh-proxy.com/https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}"
-            ;;
-        2)
-            print_info "使用 GitHub 官方直连"
-            GITHUB_API="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}"
-            GITHUB_RELEASE="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download"
-            GITHUB_RAW="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}"
-            ;;
-        *)
-            print_warn "无效选项，使用默认方式: gh-proxy.com 镜像加速"
-            GITHUB_API="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}"
-            GITHUB_RELEASE="https://gh-proxy.com/https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download"
-            GITHUB_RAW="https://gh-proxy.com/https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}"
-            ;;
+        2) GITHUB_RELEASE="https://gh-proxy.com/$GITHUB_RELEASE" ;;
+        *) print_info "使用 GitHub 官方直连" ;;
     esac
 
     echo ""
@@ -137,6 +113,9 @@ check_requirements() {
         exit 1
     fi
 
+    check_command jsonfilter
+    check_command sha256sum
+    check_command mktemp
     print_info "系统环境检查通过"
 }
 
@@ -380,10 +359,11 @@ get_latest_version() {
     local version=""
 
     if [ "$USE_PRERELEASE" = true ]; then
-        print_info "使用 prerelease 模式，将获取最新的预发布版本"
-        version=$(curl -sSL "${GITHUB_API}/releases" | grep '"tag_name":' | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+        fetch_https "$GITHUB_API/releases?per_page=1" "$TMP_DIR/latest.json" || exit 1
+        version=$(jsonfilter -i "$TMP_DIR/latest.json" -e '@[0].tag_name') || exit 1
     else
-        version=$(curl -sSL "${GITHUB_API}/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
+        fetch_https "$GITHUB_API/releases/latest" "$TMP_DIR/latest.json" || exit 1
+        version=$(jsonfilter -i "$TMP_DIR/latest.json" -e '@.tag_name') || exit 1
     fi
 
     if [ -z "$version" ]; then
@@ -410,86 +390,69 @@ select_version() {
     else
         user_version="${user_version#v}"
         print_info "用户选择版本: ${user_version}"
-        local version_tag="v${user_version}"
-
-        print_info "验证版本是否存在..."
-        local version_check=$(curl -sSL "${GITHUB_API}/releases/tags/${version_tag}" 2>/dev/null | grep '"tag_name":')
-
-        if [ -z "$version_check" ]; then
-            print_error "版本 ${user_version} 不存在"
-            exit 1
-        fi
-
-        print_info "版本验证通过"
-        user_version="$version_tag"
+        user_version="v${user_version}"
     fi
-
-    echo "$user_version"
+    case "$user_version" in
+        v[0-9]*) ;;
+        *) print_error "版本号无效"; exit 1 ;;
+    esac
+    case "$user_version" in
+        *[!a-zA-Z0-9._-]*) print_error "版本号无效"; exit 1 ;;
+    esac
+    printf '%s\n' "$user_version"
 }
 
-# 获取 Release Assets
-get_release_assets() {
-    local version="$1"
-    print_info "获取 Release Assets 列表..."
-    local assets=$(curl -sSL "${GITHUB_API}/releases/tags/${version}" | grep '"name":' | sed -E 's/.*"name":\s*"([^"]+)".*/\1/')
-
-    if [ -z "$assets" ]; then
-        print_error "无法获取 Release Assets 列表"
-        exit 1
-    fi
-    echo "$assets"
+verify_packages() {
+    # Compare the entire set, including any APK not listed in SHA256SUMS.
+    (
+        cd "$TMP_DIR" || exit 1
+        [ -s SHA256SUMS ] || exit 1
+        sha256sum -c SHA256SUMS >/dev/null || exit 1
+        for file in ./*.apk; do
+            [ -f "$file" ] && [ ! -L "$file" ] || exit 1
+            grep -Fxq "$(sha256sum "$file")" SHA256SUMS || exit 1
+        done
+    )
 }
 
-# 匹配并下载安装
 download_and_install() {
-    local version="$1"
-    local arch="$2"
-    local assets="$3"
+    local version="$1" arch="$2" digest hash target output
+    case "$arch" in
+        x86_64|aarch64_generic) ;;
+        *) print_error "暂无该架构的预编译包: $arch"; exit 1 ;;
+    esac
+    target="netdata-${arch}-SNAPSHOT.tar.gz"
+    output="$TMP_DIR/$target"
 
-    # 仅发布 SNAPSHOT 构建。
-    local sdk_suffix="SNAPSHOT"
-    local target_filename="netdata-${arch}-${sdk_suffix}.tar.gz"
-
-    print_info "正在寻找匹配的安装包: $target_filename"
-
-    local matched_file=$(echo "$assets" | grep "$target_filename" | head -n 1)
-
-    if [ -z "$matched_file" ]; then
-        print_warn "未找到精确匹配: $target_filename"
-        print_info "尝试模糊匹配..."
-        matched_file=$(echo "$assets" | grep "netdata" | grep "${arch}" | grep "${sdk_suffix}" | grep ".tar.gz" | head -n 1)
-    fi
-
-    if [ -z "$matched_file" ]; then
-        print_error "未找到适用于架构 ${arch} (SDK: ${sdk_suffix}) 的安装包"
-        print_error "Release assets 列表:"
-        echo "$assets"
+    # Always obtain the expected digest directly from GitHub, never the mirror.
+    fetch_https "$GITHUB_API/releases/tags/$version" "$TMP_DIR/release.json"
+    digest=$(jsonfilter -i "$TMP_DIR/release.json" -e "@.assets[@.name='$target'].digest") || digest=""
+    hash=${digest#sha256:}
+    if [ "$digest" = "$hash" ] || [ "${#hash}" -ne 64 ]; then
+        print_error "找不到 $target 或 GitHub 未提供有效的 SHA-256 摘要"
         exit 1
     fi
+    case "$hash" in *[!0-9a-f]*) print_error "SHA-256 摘要无效"; exit 1 ;; esac
 
-    print_info "找到安装包: $matched_file"
-
-    mkdir -p "$TMP_DIR"
-    local url="${GITHUB_RELEASE}/${version}/${matched_file}"
-    local output="${TMP_DIR}/${matched_file}"
-
-    print_info "下载: $matched_file"
-    if ! curl -fsSL --insecure --progress-bar -o "$output" "$url"; then
-        print_error "下载失败"
+    print_info "下载并校验: $target"
+    fetch_https "$GITHUB_RELEASE/$version/$target" "$output"
+    if ! printf '%s  %s\n' "$hash" "$output" | sha256sum -c -; then
+        print_error "安装包校验失败，已停止解压"
         exit 1
     fi
-
-    print_info "解压..."
     tar -zxf "$output" -C "$TMP_DIR"
-
+    if ! verify_packages; then
+        print_error "APK 清单校验失败，已停止安装"
+        exit 1
+    fi
     install_local_packages
 
     print_info "安装完成"
 
     # 清 LuCI 缓存，确保插件在 Web 界面中生效
     print_info "刷新 LuCI 缓存..."
-    rm -f /tmp/luci-indexcache /tmp/luci-modulecache /tmp/luci-sessions 2>/dev/null || true
-    rm -rf /tmp/luci-* 2>/dev/null || true
+    rm -f /tmp/luci-indexcache 2>/dev/null || true
+    rm -rf /tmp/luci-modulecache 2>/dev/null || true
     [ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd reload 2>/dev/null || true
     [ -x /etc/init.d/uhttpd ] && /etc/init.d/uhttpd reload 2>/dev/null || true
 }
@@ -510,15 +473,12 @@ main() {
     check_requirements
     check_installed
 
-    local arch=$(get_cpu_arch)
-    local latest_version=$(get_latest_version)
-    local version=$(select_version "$latest_version")
-
-    local assets=$(get_release_assets "$version")
-
-    download_and_install "$version" "$arch" "$assets"
-
-    cleanup
+    local arch latest_version version
+    TMP_DIR=$(umask 077 && mktemp -d /tmp/netdata-install.XXXXXXXX) || exit 1
+    arch=$(get_cpu_arch)
+    latest_version=$(get_latest_version)
+    version=$(select_version "$latest_version")
+    download_and_install "$version" "$arch"
 
     # 获取路由器管理 IP（优先取 br-lan，兜底用 LAN 第一个地址）
     local router_ip=""
@@ -537,7 +497,8 @@ main() {
     print_info "=========================================="
 }
 
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
 parse_args() {
     while [ $# -gt 0 ]; do
@@ -551,6 +512,7 @@ parse_args() {
                 echo "  --prerelease    使用预发布版本"
                 exit 0
                 ;;
+            *) print_error "未知选项: $1"; exit 1 ;;
         esac
     done
 }

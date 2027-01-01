@@ -1,9 +1,18 @@
 --- a/packaging/cmake/Modules/NetdataSQLite.cmake
 +++ b/packaging/cmake/Modules/NetdataSQLite.cmake
-@@ -18,6 +18,9 @@
+@@ -14,10 +14,13 @@
  
- set(SQLITE_TARBALL_SHA256 "d18fa15aec74d8c17e1463f861095adc01b5ad190256acb4f91d22f0368d232b")
- set(SQLITE_GIT_SHA "b09c88c14082339b66c7b7158d609a771e64ca69") # tag is: version-${SQLITE_VERSION}
+-set(SQLITE_VERSION "3.54.1")
+-set(SQLITE_VERSION_NUMBER "3540100")
++set(SQLITE_VERSION "3.55.0")
++set(SQLITE_VERSION_NUMBER "3550000")
+ set(SQLITE_VERSION_YEAR "2026")
+-
++
+-set(SQLITE_TARBALL_SHA256 "387e7f6cad4797b17848c07d453dc6606917bb356a6cfe5a3abafd38c240c71b")
+-set(SQLITE_GIT_SHA "57520227c95396ce39ba6ecaac8d475b78dd3964") # tag is: version-${SQLITE_VERSION}
++set(SQLITE_TARBALL_SHA256 "253298b330bb5c78035db3334610b7aad3f03f92f6079a667ab22d58e3c91a8f")
++set(SQLITE_GIT_SHA "65ceee7c97b1ec3db2c2e76a78f3c254abc1d473") # tag is: version-${SQLITE_VERSION}
 +
 +set(SQLITE_SOURCE_ARCHIVE "https://www.sqlite.org/${SQLITE_VERSION_YEAR}/sqlite-src-${SQLITE_VERSION_NUMBER}.zip"
 +        CACHE STRING "SQLite source archive URL or local path")

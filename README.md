@@ -3,7 +3,7 @@
 ![GitHub Release](https://img.shields.io/github/v/release/xuanranran/openwrt-netdata)
 ![Build Status](https://img.shields.io/github/actions/workflow/status/xuanranran/openwrt-netdata/build.yml)
 
-📊 Real-time performance monitoring for OpenWrt — Netdata v2.13.1 + LuCI interface.
+📊 Real-time performance monitoring for OpenWrt — Netdata v2.13.2 + LuCI interface.
 
 ## How to build
 
@@ -28,18 +28,22 @@
 - Install `curl` package on OpenWrt SNAPSHOT
   ```shell
   apk update
-  apk add curl
+  apk add curl ca-bundle jsonfilter
   ```
 
 - Execute install script (Multi-architecture support)
   ```shell
-  sh -c "$(curl -ksS https://raw.githubusercontent.com/xuanranran/openwrt-netdata/master/install.sh)"
+  script=$(mktemp /tmp/netdata-install.XXXXXXXX) && \
+    curl -q -fsSL --proto '=https' --proto-redir '=https' \
+      https://raw.githubusercontent.com/xuanranran/openwrt-netdata/master/install.sh -o "$script" && \
+    sh "$script"
+  rm -f "$script"
   ```
 
-  Install via ghproxy (recommended for China):
-  ```shell
-  sh -c "$(curl -ksS https://gh-proxy.com/https://raw.githubusercontent.com/xuanranran/openwrt-netdata/master/install.sh)"
-  ```
+  The optional mirror only transports the release archive. Its SHA-256 must
+  match the digest returned directly by GitHub. The installer then verifies
+  the APK manifest before installing local unsigned packages. Releases without
+  a digest or manifest are rejected. This is not a detached package signature.
 
 --------------
 
@@ -60,7 +64,7 @@ one source build; only selected optional collectors are enabled in CMake.
 | Package | Contents |
 |---|---|
 | `netdata` | Agent, built-in system collectors, DBENGINE and cloud support |
-| `netdata-dashboard-v3` | V3 web assets, downloaded separately with hash checking skipped |
+| `netdata-dashboard-v3` | V3 web assets, versioned and SHA-256 verified |
 | `netdata-plugin-logread` | OpenWrt logd, kernel and application file Logs function |
 | `netdata-plugin-apps` | Per-process CPU, memory and I/O monitoring |
 | `netdata-plugin-debugfs` | DebugFS collectors |
@@ -139,8 +143,7 @@ Rust modules require Rust 1.91 or
 newer and use OpenWrt's core Rust toolchain when available, or the packages feed
 on 25.12. Some optional upstream components fetch their
 pinned build dependencies (Corrosion, Cargo/Go modules, dlib, libbpf, eBPF objects,
-snappy or libdatachannel); their builds need network access. Full cross compilation
-and runtime compatibility of 2.13.1 have not yet been verified on this branch.
+snappy or libdatachannel); their builds need network access. SDK builds do not test runtime compatibility on real devices.
 
 Windows/macOS plugins and systemd units are not applicable to OpenWrt/procd.
 FreeIPMI, Xen and the MongoDB exporter are not exposed as selectable builds yet:
@@ -152,18 +155,33 @@ not a claim that those features are impossible to port.
 
 The SDK workflow builds all listed modules for x86_64 and aarch64 SNAPSHOT.
 It downloads and verifies the official SDK, builds target code and dependencies,
-and publishes after both architectures succeed. Only x86_64 persists an SDK
+and publishes only from master after both architectures succeed. Only x86_64 persists an SDK
 cache, scoped to the SDK archive hash; older reference caches are pruned per branch.
 Completed SDK dependencies are cached even after a package build fails so retries
 do not rebuild them. Netdata itself is cleaned before each build.
 SDK CI uses official prebuilt Go and Rust host toolchains with the matching musl
 Rust target. Both SDK and normal builds pass explicit compiler paths to avoid
 picking up an unrelated system Rust.
-The source archive is pinned by SHA256; the rolling V3 dashboard is not pinned.
+Netdata, SQLite 3.55.0 and the V3 dashboard are pinned by SHA-256. The original
+7.144.0 archive in `assets/` is a snapshot of https://app.netdata.cloud/agent.tar.gz
+for use with Netdata only (NCUL1, see the included license). The Chinese UI
+files are separate. For dashboard updates, commit the unmodified archive first,
+then update the commit URL, filename and digest in `netdata/packages/dashboard.mk`.
 The installer upgrades optional modules already installed on the device and skips
 new optional modules. Install their APK/IPK files separately to add collectors.
 
 ## Runtime Notes
+
+### Upgrading to 2.13.2
+
+Logread now requires a signed-in Netdata identity in the same space with
+sensitive-data access. A LuCI session alone does not grant that permission.
+To restore the previous anonymous Logs behavior **only on a trusted network**,
+set `command options = --allow-anonymous` under `[plugin:logread]` in
+`/etc/netdata/netdata.conf` and restart Netdata. This allows all permitted
+dashboard clients to read system and application logs. Remove the option and
+restart to require authorization again. For existing configurations, also
+review `[web]` and set `allow netdata.conf from = localhost` as in new installs.
 
 ### Upgrading from 2.12.2
 
