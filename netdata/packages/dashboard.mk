@@ -30,9 +30,9 @@ define Package/netdata-dashboard-v3/install
 	# V3 workers and fonts also request hashed resources from the site root.
 	( cd "$(1)/usr/share/netdata/web" && \
 		for asset in v3/*.js v3/*.wasm v3/*.woff v3/*.woff2; do \
-			[ -f "$$asset" ] || continue; \
-			[ ! -e "$${asset##*/}" ] || continue; \
-			ln -s "$$asset" "$${asset##*/}" || exit 1; \
+			[ -f "$$$$asset" ] || continue; \
+			[ ! -e "$$$${asset##*/}" ] || continue; \
+			ln -s "$$$$asset" "$$$${asset##*/}" || exit 1; \
 		done )
 	$(INSTALL_DATA) ./files/web-index.html $(1)/usr/share/netdata/web/index.html
 	$(INSTALL_DATA) ./files/netdata-zh.html $(1)/usr/share/netdata/web/netdata-zh.html
